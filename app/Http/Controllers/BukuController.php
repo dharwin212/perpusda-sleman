@@ -5,25 +5,106 @@ namespace App\Http\Controllers;
 use App\Models\Buku;
 use App\Models\Genre;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Validator as ValidationValidator;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class BukuController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View|RedirectResponse
     {
+        $validator = Validator::make(
+            $request->query(),
+            [
+                'q' => ['nullable', 'string', 'max:100'],
+                'genre_id' => ['nullable', 'integer', 'exists:genres,id'],
+                'harga_min' => ['nullable', 'integer', 'min:0'],
+                'harga_max' => ['nullable', 'integer', 'min:0'],
+            ],
+            [
+                'q.string' => 'Kata kunci pencarian harus berupa teks.',
+                'q.max' => 'Kata kunci pencarian maksimal 100 karakter.',
+                'genre_id.integer' => 'Genre yang dipilih tidak valid.',
+                'genre_id.exists' => 'Genre yang dipilih tidak ditemukan.',
+                'harga_min.integer' => 'Harga minimum harus berupa bilangan bulat.',
+                'harga_min.min' => 'Harga minimum tidak boleh kurang dari 0.',
+                'harga_max.integer' => 'Harga maksimum harus berupa bilangan bulat.',
+                'harga_max.min' => 'Harga maksimum tidak boleh kurang dari 0.',
+            ],
+        );
+
+        $validator->after(function (ValidationValidator $validator): void {
+            if ($validator->errors()->hasAny(['harga_min', 'harga_max'])) {
+                return;
+            }
+
+            $data = $validator->getData();
+            $hargaMin = $data['harga_min'] ?? null;
+            $hargaMax = $data['harga_max'] ?? null;
+
+            if ($hargaMin !== null && $hargaMin !== '' && $hargaMax !== null && $hargaMax !== '' && (int) $hargaMax < (int) $hargaMin) {
+                $validator->errors()->add('harga_max', 'Harga maksimum tidak boleh lebih kecil daripada harga minimum.');
+            }
+        });
+
+        if ($validator->fails()) {
+            return redirect()
+                ->route('buku')
+                ->withErrors($validator)
+                ->withInput($request->query());
+        }
+
+        $validated = $validator->validated();
+        $search = trim((string) ($validated['q'] ?? ''));
+        $genreId = isset($validated['genre_id']) && $validated['genre_id'] !== '' ? (int) $validated['genre_id'] : null;
+        $hargaMin = isset($validated['harga_min']) && $validated['harga_min'] !== '' ? (int) $validated['harga_min'] : null;
+        $hargaMax = isset($validated['harga_max']) && $validated['harga_max'] !== '' ? (int) $validated['harga_max'] : null;
+
+        $filters = [
+            'q' => $search,
+            'genre_id' => $genreId,
+            'harga_min' => $hargaMin,
+            'harga_max' => $hargaMax,
+        ];
+
+        $bukuQuery = Buku::query()
+            ->with('genre')
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $query->where(function (Builder $subQuery) use ($search): void {
+                    $subQuery->where('judul', 'like', "%{$search}%")
+                        ->orWhere('deskripsi', 'like', "%{$search}%");
+                });
+            })
+            ->when($genreId !== null, fn (Builder $query): Builder => $query->where('genre_id', $genreId))
+            ->when($hargaMin !== null, fn (Builder $query): Builder => $query->where('harga', '>=', $hargaMin))
+            ->when($hargaMax !== null, fn (Builder $query): Builder => $query->where('harga', '<=', $hargaMax))
+            ->latest()
+            ->orderByDesc('id');
+
+        $activeQuery = array_filter(
+            $filters,
+            static fn (mixed $value): bool => $value !== null && $value !== '',
+        );
+
+        $bukuList = $bukuQuery->paginate(9)->appends($activeQuery);
+
         return view('buku.index', [
-            'bukuList' => Buku::with('genre')->latest()->get(),
+            'bukuList' => $bukuList,
+            'genres' => Genre::query()->orderBy('name')->get(),
+            'filters' => $filters,
+            'hasActiveFilters' => $activeQuery !== [],
         ]);
     }
 
-    public function buku(): View
+    public function buku(Request $request): View|RedirectResponse
     {
-        return $this->index();
+        return $this->index($request);
     }
 
     public function create(): View
