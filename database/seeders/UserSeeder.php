@@ -12,10 +12,11 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
-        $user = User::create([
-            'name' => 'Ridwan',
-            'email' => 'rdhwn@gmail.com',
-            'password' => 'password',
-        ]);
+        if (! User::query()->where('email', 'rdhwn@gmail.com')->exists()) {
+            User::factory()->petugas()->create();
+        }
+
+        User::factory()->count(2)->create();
+        User::factory()->unverified()->create();
     }
 }

@@ -42,4 +42,15 @@ class UserFactory extends Factory
             'email_verified_at' => null,
         ]);
     }
+
+    /**
+     * Indicate that the user is the default library staff account.
+     */
+    public function petugas(string $name = 'Ridwan', string $email = 'rdhwn@gmail.com'): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'name' => $name,
+            'email' => $email,
+        ]);
+    }
 }

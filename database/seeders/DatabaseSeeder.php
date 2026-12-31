@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Genre;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -14,9 +15,13 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call([
-            BukuSeeder::class,
-            UserSeeder::class,
-        ]);
+        // 1. User (akun login default + pengguna tambahan)
+        $this->call(UserSeeder::class);
+
+        // 2. Genre (6 data master genre realistis)
+        $genres = Genre::factory()->count(6)->create();
+
+        // 3. Buku (30 buku menggunakan recycle($genres), termasuk state tanpaCover())
+        BukuSeeder::seedForGenres($genres);
     }
 }
